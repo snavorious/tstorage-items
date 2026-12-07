@@ -1,37 +1,58 @@
 # tstorage-items
 
 The seeder half of a two-stage ArchiveTeam-style project, originally for
-[tstorage.info](https://tstorage.info/) and now covering every
-`catalogue_verified: true` site in `sites.json`.
+[tstorage.info](https://tstorage.info/) and now also covering katfile.com.
 [`tstorage-grab`](https://github.com/snavorious/tstorage-grab)'s
 `pipeline.py` is stage two: it consumes `file:<code>` items a tracker hands
 it. This is stage one, which the project would otherwise be missing -- a
 warrior draining whatever the tracker holds would stop as soon as it ran
 dry, with nothing to refill the queue.
 
-## Multi-site support -- and its real limits
+## Multi-site support -- two sites work, three don't (yet)
 
 `tstorage-grab`'s own `sites.json` lists several other sites confirmed to
-run the same XFileSharing Pro software as tstorage.info (katfile.com,
-filejoker.net, hotlink.cc, hydracker.com, novafile.org, and others).
-**Running the same software turned out not to mean a working catalogue
-walk comes for free.** Checking each one live on 2026-12-07: katfile.com
-and novafile.org simply don't expose a `/catalogue/` page (404); hotlink.cc
-and filejoker.net have one, but it's a different template with none of
-tstorage.info's markup; hydracker.com's redirects away (likely login-gated).
-`sites.json` in this repo records exactly what was checked and why, per
-site, and only `tstorage.info` is currently `catalogue_verified: true`.
+run the same XFileSharing Pro software as tstorage.info. **Running the same
+software turned out not to mean a working bulk-discovery method comes for
+free** -- each one needed checking on its own terms:
+
+* **katfile.com -- works.** It has no `/catalogue/` page, but a real,
+  complete, actively-maintained XML sitemap instead: 637 parts at
+  verification time (`sitemap_01.xml` .. `sitemap_637.xml`), the oldest
+  files dated 2016, the newest part last-modified the same day as
+  verification. Sampling 14 parts across the full range estimates **~6.37
+  million files** -- about 200x tstorage.info's corpus. `--site katfile.com`
+  walks it (`discovery.method: "xml_sitemap"` in `sites.json`, handled by
+  `walk_sitemap`/`fetch_sitemap_part`, distinct from tstorage.info's
+  `walk_catalogue`/`fetch_catalogue_page` since a sitemap's parts seal once
+  full instead of being one live newest-first listing).
+  **Important asterisk**: `tstorage-grab` can fetch the resulting file pages
+  fine, but katfile.com's free *download* is gated behind a live Cloudflare
+  Turnstile challenge -- confirmed directly (see `tstorage-grab`'s README).
+  This project does not attempt to solve it, so katfile.com items will
+  currently seed correctly but not yield real downloaded bytes without a
+  human solving that challenge by hand.
+* **filejoker.net, hotlink.cc, novafile.org -- no working method found.**
+  filejoker.net's `/catalogue/` returns 200 but zero real file links; no
+  sitemap exists either. novafile.org's homepage has no catalogue/browse
+  link in it at all and `/catalogue/` 404s. hotlink.cc's `/catalogue/` does
+  return real listings, but the content was byte-identical across page
+  numbers 1, 2, 50, 100, 500, 1000, 5000, and 10000 (and a re-fetch of page
+  1 three seconds later) -- its pagination doesn't appear to respond to
+  that parameter on this install. hotlink.cc also turned out to paywall its
+  real content (a sampled file required a Premium account; only a
+  degraded preview was free), which this project won't try to work around
+  regardless of discovery. `sites.json` records the specifics per site.
+
 `--site <domain>` selects a registry entry; `tstorage_items.py` refuses to
-walk anything not marked verified rather than silently emitting nothing or
-garbage. Making another site's catalogue (or a different discovery method
-for sites with no catalogue at all) actually work is real, site-specific
-reverse-engineering work this change doesn't attempt -- it only builds the
-framework and is honest about what's left:
+walk anything whose `discovery.verified` isn't `true` rather than silently
+emitting nothing or garbage:
 
 ```
 python3 tstorage_items.py --list-sites
-python3 tstorage_items.py --site tstorage.info --survey   # works (default)
-python3 tstorage_items.py --site katfile.com --survey     # refuses, explains why
+python3 tstorage_items.py --site tstorage.info --survey    # works (default)
+python3 tstorage_items.py --site katfile.com --survey      # works
+python3 tstorage_items.py --site filejoker.net --survey    # refuses, explains why
+python3 tstorage_items.py --site katfile.com --mode full --out kf.txt --state kf_state.json
 ```
 
 Output for the default site stays the historical bare `file:<code>` format

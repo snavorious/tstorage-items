@@ -1,40 +1,39 @@
 {
-  "_comment": "Discovery-side registry: a domain only gets catalogue_verified=true here if its /catalogue/?op=catalogue&... listing was actually confirmed live, reachable, and parseable with CODE_RE against a real fetch -- running XFileSharing Pro at all (see grab/sites.json) is necessary but not sufficient, since real installs vary in whether the catalogue feature is even enabled and in their front-end template. --site defaults to tstorage.info, the only verified entry.",
+  "_comment": "Discovery-side registry: a domain only gets discovery.verified=true here if its discovery.method was actually confirmed live, reachable, and parseable against a real fetch -- running XFileSharing Pro at all (see grab/sites.json) is necessary but not sufficient, since real installs vary in whether/how a bulk-listing feature is exposed. --site defaults to tstorage.info.",
   "tstorage.info": {
-    "catalogue_verified": true,
+    "discovery": {"method": "html_catalogue", "verified": true},
     "verified_date": "2026-12-07",
     "notes": "Baseline site. Confirmed live and complete (32,068 files / 1,069 pages at verification time)."
   },
   "katfile.com": {
-    "catalogue_verified": false,
+    "discovery": {
+      "method": "xml_sitemap",
+      "verified": true,
+      "sitemap_index": "https://katfile.com/sitemaps/sitemap_index.xml"
+    },
     "verified_date": "2026-12-07",
-    "notes": "/catalogue/?op=catalogue&per_page=30&page=1 returned a plain 404 at test time -- no catalogue page found in this install's nav either. No bulk-discovery path identified; use tstorage-grab's single-item mode with externally-sourced codes instead."
+    "notes": "A real, complete, actively-maintained XML sitemap: 637 parts at verification time (sitemap_01.xml .. sitemap_637.xml, zero-padded below 100), oldest files from 2016, newest part last-modified the same day this was checked. Parts fill to 10,000 <url> entries before a new one starts; sampling 14 parts across the full range gave an estimated ~6.37 million files total -- about 200x tstorage.info's corpus. IMPORTANT: this only covers discovery/metadata. The free download flow is gated behind a live Cloudflare Turnstile challenge -- confirmed directly: a plain POST replicating tstorage.info's op=download2 flow (no JS, no token) returned a page containing a real `cf-turnstile` widget and the site's own 'download1' CAPTCHA step, matching this site's own JS comments ('download0 runs Cloudflare Turnstile invisibly... without a token the click goes to download1'). Nothing in this project attempts to solve that challenge. tstorage-grab's existing content-based anti-bot detection correctly classifies the result as blocked (not a false success, not 'file deleted'), but that means katfile.com items currently will NOT yield real downloaded file bytes through this pipeline -- only the file page itself (filename/size/upload date) is actually archivable without a human solving the challenge."
   },
   "filejoker.net": {
-    "catalogue_verified": false,
+    "discovery": {"method": null, "verified": false},
     "verified_date": "2026-12-07",
-    "notes": "/catalogue/ loads (39KB, 200 OK) but none of tstorage.info's markup (class=\"link\", (N total), page=N pagination links) appears in it -- a different template is in use that hasn't been reverse-engineered yet. Needs a dedicated adapter before this tool can walk it."
+    "notes": "/catalogue/?op=catalogue&per_page=30&page=1 returns a 200 but the page contains zero filejoker.net file links at all -- the catalogue feature doesn't appear wired up the way tstorage.info's/katfile.com's is on this install. robots.txt says 'Disallow: /' with no Sitemap: directive, and no sitemap was found at any of the common XFS/katfile-style paths tried (sitemap_index.xml, sitemaps/sitemap_index.xml, sitemap.xml.gz, sitemap1.xml). No viable discovery mechanism found despite checking both avenues that worked for other sites in this registry."
   },
   "hotlink.cc": {
-    "catalogue_verified": false,
+    "discovery": {"method": null, "verified": false},
     "verified_date": "2026-12-07",
-    "notes": "/catalogue/ loads but is a completely different, video-hosting-themed template (SEO-slugged URLs, category browsing) with no code matching tstorage.info's markup. Needs a dedicated adapter."
-  },
-  "ddownload.com": {
-    "catalogue_verified": false,
-    "verified_date": "2026-12-07",
-    "notes": "Not investigated for a catalogue page specifically; Cloudflare challenge signals were already observed on its homepage, making unauthenticated bulk discovery unlikely to work even if a catalogue page exists."
+    "notes": "/catalogue/?op=catalogue&page=N returns real listings (39 items, different front-end template than tstorage.info's), but the content was byte-for-byte identical across page=1, 2, 50, 100, 500, 1000, 5000, 10000, and a re-fetch of page=1 three seconds later -- pagination does not appear to respond to this parameter on this install, so there is no confirmed way to see anything past the same ~39 items. Separately, and arguably more disqualifying: the one sampled real file explicitly stated full download/viewing is Premium-only, with just a short degraded preview clip available for free ('This video file is available for viewing and downloading only for Premium users') -- a genuine paywall, not a bot-detection gate, and not something this project will attempt to work around. No sitemap declared correctly either (robots.txt points at upload-data/sitemap_index.xml, which 404s)."
   },
   "hydracker.com": {
-    "catalogue_verified": false,
+    "discovery": {"method": null, "verified": false},
     "verified_date": "2026-12-07",
     "aliases": ["darkibox.com"],
-    "notes": "/catalogue/ 302-redirects (likely to a login page) rather than returning a listing -- catalogue is probably disabled or auth-gated on this install."
+    "notes": "Not re-investigated this round; /catalogue/ was seen 302-redirecting (likely to a login page) in the earlier pass."
   },
   "novafile.org": {
-    "catalogue_verified": false,
+    "discovery": {"method": null, "verified": false},
     "verified_date": "2026-12-07",
     "aliases": ["novafile.com"],
-    "notes": "/catalogue/ returns a plain 404 -- catalogue feature not enabled on this install."
+    "notes": "Homepage is tiny (about 4KB) with no catalogue/browse/latest-files navigation link anywhere in it -- login/signup/legal pages only. /catalogue/ 404s. The catalogue feature appears to be entirely absent from this install's UI, not merely hidden from robots or gated behind a different path. No viable discovery mechanism found."
   }
 }

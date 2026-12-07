@@ -106,10 +106,15 @@ def test_state_roundtrip():
 
 
 def test_site_registry_default_is_tstorage():
-    assert TI.SITE_REGISTRY["tstorage.info"]["catalogue_verified"] is True
-    assert TI.SITE_REGISTRY["katfile.com"]["catalogue_verified"] is False
-    print("test_items: sites.json marks tstorage.info verified and "
-          "katfile.com (no working catalogue found) unverified")
+    assert TI.SITE_REGISTRY["tstorage.info"]["discovery"]["method"] == "html_catalogue"
+    assert TI.SITE_REGISTRY["tstorage.info"]["discovery"]["verified"] is True
+    assert TI.SITE_REGISTRY["katfile.com"]["discovery"]["method"] == "xml_sitemap"
+    assert TI.SITE_REGISTRY["katfile.com"]["discovery"]["verified"] is True
+    assert TI.SITE_REGISTRY["filejoker.net"]["discovery"]["method"] is None
+    assert TI.SITE_REGISTRY["filejoker.net"]["discovery"]["verified"] is False
+    print("test_items: sites.json marks tstorage.info (html_catalogue) and "
+          "katfile.com (xml_sitemap) verified; filejoker.net unverified "
+          "(no working discovery method found)")
 
 
 def test_code_re_for_is_domain_specific():
@@ -117,6 +122,77 @@ def test_code_re_for_is_domain_specific():
     assert TI.code_re_for("katfile.com").findall(html) == ["ffffffffffff"]
     assert TI.code_re_for("tstorage.info").findall(html) == []
     print("test_items: code_re_for() only matches links for its own domain")
+
+
+def _fake_sitemap_index(n_parts):
+    entries = "".join(
+        "<sitemap><loc>https://katfile.com/sitemaps/sitemap_%02d.xml</loc></sitemap>" % p
+        for p in range(1, n_parts + 1))
+    return "<sitemapindex>%s</sitemapindex>" % entries
+
+
+def _fake_sitemap_part(codes):
+    entries = "".join(
+        '<url><loc>https://katfile.com/%s/some-file.rar.html</loc></url>' % c
+        for c in codes)
+    return "<urlset>%s</urlset>" % entries
+
+
+def test_sitemap_code_re_matches_katfile_style_loc():
+    part = _fake_sitemap_part(["aaaaaaaaaaaa", "bbbbbbbbbbbb"])
+    assert TI.sitemap_code_re_for("katfile.com").findall(part) == [
+        "aaaaaaaaaaaa", "bbbbbbbbbbbb"]
+    print("test_items: sitemap_code_re_for() extracts codes from "
+          "<loc>https://domain/<code>/<slug>.html</loc>")
+
+
+def test_walk_sitemap_full_mode():
+    index = _fake_sitemap_index(3)
+    parts = {
+        "https://katfile.com/sitemaps/sitemap_01.xml": _fake_sitemap_part(["c01aaaaaaaaa", "c01bbbbbbbbb"]),
+        "https://katfile.com/sitemaps/sitemap_02.xml": _fake_sitemap_part(["c02aaaaaaaaa"]),
+        "https://katfile.com/sitemaps/sitemap_03.xml": _fake_sitemap_part(["c03aaaaaaaaa", "c03bbbbbbbbb"]),
+    }
+    real_fetch = TI._fetch_url
+    TI._fetch_url = lambda url, **kw: index if url.endswith("sitemap_index.xml") else parts[url]
+    try:
+        state = {}
+        code_re = TI.sitemap_code_re_for("katfile.com")
+        codes = list(TI.walk_sitemap("full", state, limit=0, delay=0, log=lambda *_: None,
+                                     sitemap_index_url="https://katfile.com/sitemaps/sitemap_index.xml",
+                                     code_re=code_re))
+    finally:
+        TI._fetch_url = real_fetch
+    assert codes == ["c01aaaaaaaaa", "c01bbbbbbbbb", "c02aaaaaaaaa", "c03aaaaaaaaa", "c03bbbbbbbbb"]
+    assert state["sitemap_last_part"] == 3
+    assert state["sitemap_last_part_count"] == 2
+    print("test_items: a full sitemap walk visits every part in order")
+
+
+def test_walk_sitemap_incremental_rechecks_growing_last_part():
+    index = _fake_sitemap_index(2)
+    parts = {
+        # Part 1 grew from 2 to 3 entries since the last run (still the
+        # highest-numbered/"current" part at the time state was saved).
+        "https://katfile.com/sitemaps/sitemap_01.xml": _fake_sitemap_part(["c01aaaaaaaaa", "c01bbbbbbbbb", "c01ccccccccc"]),
+        "https://katfile.com/sitemaps/sitemap_02.xml": _fake_sitemap_part(["c02aaaaaaaaa"]),
+    }
+    real_fetch = TI._fetch_url
+    TI._fetch_url = lambda url, **kw: index if url.endswith("sitemap_index.xml") else parts[url]
+    try:
+        state = {"sitemap_last_part": 1, "sitemap_last_part_count": 2}
+        code_re = TI.sitemap_code_re_for("katfile.com")
+        codes = list(TI.walk_sitemap("incremental", state, limit=0, delay=0, log=lambda *_: None,
+                                     sitemap_index_url="https://katfile.com/sitemaps/sitemap_index.xml",
+                                     code_re=code_re))
+    finally:
+        TI._fetch_url = real_fetch
+    # Only the NEW entry in the re-checked part, plus the whole new part 2.
+    assert codes == ["c01ccccccccc", "c02aaaaaaaaa"]
+    assert state["sitemap_last_part"] == 2
+    assert state["sitemap_last_part_count"] == 1
+    print("test_items: an incremental sitemap walk re-checks the last-seen "
+          "part for growth and only emits genuinely new codes")
 
 
 def _fake_page_for_domain(domain, codes, total=1, last_page=1):
@@ -127,11 +203,24 @@ def _fake_page_for_domain(domain, codes, total=1, last_page=1):
 
 
 def test_rejects_unverified_and_unknown_site_in_main():
-    rc = TI.main(["--site", "katfile.com", "--survey", "--quiet"])
+    rc = TI.main(["--site", "filejoker.net", "--survey", "--quiet"])
     assert rc == 1
     rc = TI.main(["--site", "not-a-real-site.example", "--survey", "--quiet"])
     assert rc == 1
     print("test_items: main() refuses to walk an unverified or unknown site")
+
+
+def test_main_survey_dispatches_to_sitemap_for_katfile():
+    index = _fake_sitemap_index(2)
+    real_fetch = TI._fetch_url
+    TI._fetch_url = lambda url, **kw: index
+    try:
+        rc = TI.main(["--site", "katfile.com", "--survey", "--quiet"])
+    finally:
+        TI._fetch_url = real_fetch
+    assert rc == 0
+    print("test_items: main() --survey dispatches katfile.com to the "
+          "sitemap path, not the html_catalogue one")
 
 
 def main():
@@ -142,7 +231,11 @@ def main():
     test_state_roundtrip()
     test_site_registry_default_is_tstorage()
     test_code_re_for_is_domain_specific()
+    test_sitemap_code_re_matches_katfile_style_loc()
+    test_walk_sitemap_full_mode()
+    test_walk_sitemap_incremental_rechecks_growing_last_part()
     test_rejects_unverified_and_unknown_site_in_main()
+    test_main_survey_dispatches_to_sitemap_for_katfile()
     print("test_items: all passed")
 
 
