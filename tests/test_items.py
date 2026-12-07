@@ -38,8 +38,8 @@ def test_walk_full_mode():
     real = TI.fetch_catalogue_page
     TI.fetch_catalogue_page = lambda page, **kw: pages.get(page, "")
 
-    def fake_parse(html_text):
-        codes, total, _ = real_parse(html_text)
+    def fake_parse(html_text, code_re=None):
+        codes, total, _ = real_parse(html_text, code_re=code_re)
         return codes, total, 3   # pretend the catalogue is exactly 3 pages
     real_parse = TI.parse_catalogue_page
     TI.parse_catalogue_page = fake_parse
@@ -105,12 +105,44 @@ def test_state_roundtrip():
     print("test_items: state save/load round-trips")
 
 
+def test_site_registry_default_is_tstorage():
+    assert TI.SITE_REGISTRY["tstorage.info"]["catalogue_verified"] is True
+    assert TI.SITE_REGISTRY["katfile.com"]["catalogue_verified"] is False
+    print("test_items: sites.json marks tstorage.info verified and "
+          "katfile.com (no working catalogue found) unverified")
+
+
+def test_code_re_for_is_domain_specific():
+    html = _fake_page_for_domain("katfile.com", ["ffffffffffff"])
+    assert TI.code_re_for("katfile.com").findall(html) == ["ffffffffffff"]
+    assert TI.code_re_for("tstorage.info").findall(html) == []
+    print("test_items: code_re_for() only matches links for its own domain")
+
+
+def _fake_page_for_domain(domain, codes, total=1, last_page=1):
+    rows = "".join(
+        '<div class="link"><a href="https://%s/%s">x</a></div>' % (domain, c)
+        for c in codes)
+    return rows + "<small>(%d total)</small>" % total
+
+
+def test_rejects_unverified_and_unknown_site_in_main():
+    rc = TI.main(["--site", "katfile.com", "--survey", "--quiet"])
+    assert rc == 1
+    rc = TI.main(["--site", "not-a-real-site.example", "--survey", "--quiet"])
+    assert rc == 1
+    print("test_items: main() refuses to walk an unverified or unknown site")
+
+
 def main():
     test_parse_catalogue_page()
     test_walk_full_mode()
     test_walk_incremental_stops_at_known_code()
     test_walk_respects_limit_without_advancing_state_early()
     test_state_roundtrip()
+    test_site_registry_default_is_tstorage()
+    test_code_re_for_is_domain_specific()
+    test_rejects_unverified_and_unknown_site_in_main()
     print("test_items: all passed")
 
 

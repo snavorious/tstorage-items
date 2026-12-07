@@ -1,11 +1,42 @@
 # tstorage-items
 
-The seeder half of a two-stage ArchiveTeam-style project for
-[tstorage.info](https://tstorage.info/). [`tstorage-grab`](https://github.com/snavorious/tstorage-grab)'s
+The seeder half of a two-stage ArchiveTeam-style project, originally for
+[tstorage.info](https://tstorage.info/) and now covering every
+`catalogue_verified: true` site in `sites.json`.
+[`tstorage-grab`](https://github.com/snavorious/tstorage-grab)'s
 `pipeline.py` is stage two: it consumes `file:<code>` items a tracker hands
 it. This is stage one, which the project would otherwise be missing -- a
 warrior draining whatever the tracker holds would stop as soon as it ran
 dry, with nothing to refill the queue.
+
+## Multi-site support -- and its real limits
+
+`tstorage-grab`'s own `sites.json` lists several other sites confirmed to
+run the same XFileSharing Pro software as tstorage.info (katfile.com,
+filejoker.net, hotlink.cc, hydracker.com, novafile.org, and others).
+**Running the same software turned out not to mean a working catalogue
+walk comes for free.** Checking each one live on 2026-12-07: katfile.com
+and novafile.org simply don't expose a `/catalogue/` page (404); hotlink.cc
+and filejoker.net have one, but it's a different template with none of
+tstorage.info's markup; hydracker.com's redirects away (likely login-gated).
+`sites.json` in this repo records exactly what was checked and why, per
+site, and only `tstorage.info` is currently `catalogue_verified: true`.
+`--site <domain>` selects a registry entry; `tstorage_items.py` refuses to
+walk anything not marked verified rather than silently emitting nothing or
+garbage. Making another site's catalogue (or a different discovery method
+for sites with no catalogue at all) actually work is real, site-specific
+reverse-engineering work this change doesn't attempt -- it only builds the
+framework and is honest about what's left:
+
+```
+python3 tstorage_items.py --list-sites
+python3 tstorage_items.py --site tstorage.info --survey   # works (default)
+python3 tstorage_items.py --site katfile.com --survey     # refuses, explains why
+```
+
+Output for the default site stays the historical bare `file:<code>` format
+(no behavior change for anything already relying on it); any other site
+emits `tstorage-grab`'s `<domain>|file:<code>` item-name format.
 
 ## Discovery vector
 

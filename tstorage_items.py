@@ -44,10 +44,23 @@ seen uploader back to a real tracker via the same live backfeed mechanism
 is ever issued a real key for its own item queue; today it has none, so
 this honestly isn't automated.
 
+Multi-site: this tool originally only knew about tstorage.info. It now reads
+`sites.json` (a registry shared in spirit with tstorage-grab's own
+sites.json, though XFileSharing Pro's deployments vary enough in template
+and feature availability that most sites running the same software do NOT
+get a working catalogue walk for free -- see sites.json's per-site `notes`
+for exactly what was checked and why each non-tstorage.info site currently
+has `catalogue_verified: false`). `--site` selects a registry entry;
+omitting it keeps the original tstorage.info behavior, including the
+historical bare `file:<code>` output format (no domain prefix), so existing
+state files and tracker queues are unaffected. Any other `--site` emits the
+grab pipeline's `<domain>|file:<code>` item-name format instead.
+
 Examples:
   python3 tstorage_items.py --survey
   python3 tstorage_items.py --mode full --out items.txt --state state.json
   python3 tstorage_items.py --out items.txt --state state.json --limit 5000
+  python3 tstorage_items.py --site katfile.com --survey
 """
 from __future__ import annotations
 
@@ -62,11 +75,27 @@ import urllib.request
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-BASE = "https://tstorage.info"
-CODE_RE = re.compile(r'<div class="link"><a href="https://tstorage\.info/'
-                     r'([a-zA-Z0-9]{8,16})"')
+DEFAULT_SITE = "tstorage.info"
 TOTAL_RE = re.compile(r'\((\d+)\s+total\)')
 LAST_PAGE_RE = re.compile(r"page=(\d+)'>Next")
+
+
+def _load_site_registry():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sites.json")
+    with open(path, encoding="utf-8") as fh:
+        return {k: v for k, v in json.load(fh).items() if not k.startswith("_")}
+
+
+SITE_REGISTRY = _load_site_registry()
+
+
+def code_re_for(domain):
+    return re.compile(r'<div class="link"><a href="https://' + re.escape(domain) +
+                       r'/([a-zA-Z0-9]{8,16})"')
+
+
+BASE = "https://" + DEFAULT_SITE
+CODE_RE = code_re_for(DEFAULT_SITE)
 
 
 def _ssl_context():
@@ -94,8 +123,9 @@ _OPENER = urllib.request.build_opener(
     urllib.request.HTTPSHandler(context=_ssl_context()))
 
 
-def fetch_catalogue_page(page, per_page=30, retries=4, log=print):
-    url = "%s/catalogue/?op=catalogue&per_page=%d&page=%d" % (BASE, per_page, page)
+def fetch_catalogue_page(page, per_page=30, retries=4, log=print, base=None):
+    base = base or BASE
+    url = "%s/catalogue/?op=catalogue&per_page=%d&page=%d" % (base, per_page, page)
     last_exc = None
     for attempt in range(retries):
         try:
@@ -109,9 +139,9 @@ def fetch_catalogue_page(page, per_page=30, retries=4, log=print):
     raise last_exc
 
 
-def parse_catalogue_page(html_text):
+def parse_catalogue_page(html_text, code_re=None):
     """Returns (codes_in_display_order, total_files, last_page)."""
-    codes = CODE_RE.findall(html_text)
+    codes = (code_re or CODE_RE).findall(html_text)
     m = TOTAL_RE.search(html_text)
     total = int(m.group(1)) if m else None
     m = LAST_PAGE_RE.search(html_text)
@@ -139,7 +169,7 @@ def save_state(path, state):
     os.replace(tmp, path)
 
 
-def walk_catalogue(mode, state, limit, delay, log=print):
+def walk_catalogue(mode, state, limit, delay, log=print, base=None, code_re=None):
     """Yields file codes in newest-first display order. `mode` "full" walks
     every page through the detected last page; "incremental" stops at the
     first code already recorded in `state["newest_seen_code"]`."""
@@ -151,8 +181,8 @@ def walk_catalogue(mode, state, limit, delay, log=print):
     target = state.get("newest_seen_code") if mode == "incremental" else None
 
     while True:
-        html_text = fetch_catalogue_page(page, log=log)
-        codes, total, lp = parse_catalogue_page(html_text)
+        html_text = fetch_catalogue_page(page, log=log, base=base)
+        codes, total, lp = parse_catalogue_page(html_text, code_re=code_re)
         if seen_total is None:
             seen_total = total
         if last_page is None:
@@ -208,22 +238,51 @@ def main(argv=None):
                     "self-imposed, not site-mandated)")
     ap.add_argument("--survey", action="store_true",
                     help="report the catalogue's current size, write nothing")
+    ap.add_argument("--site", default=DEFAULT_SITE,
+                    help="domain to walk, from sites.json (default: %s). "
+                    "Must have catalogue_verified: true there -- most "
+                    "XFileSharing Pro sites do NOT, even though they run "
+                    "the same software; see sites.json's notes for why "
+                    "each one currently fails." % DEFAULT_SITE)
+    ap.add_argument("--list-sites", action="store_true",
+                    help="print every registered site and its "
+                    "catalogue_verified status, write nothing")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
     log = (lambda *a: None) if args.quiet else (lambda m: print(m, file=sys.stderr))
+
+    if args.list_sites:
+        for domain, info in sorted(SITE_REGISTRY.items()):
+            print("%-20s catalogue_verified=%-5s %s" % (
+                domain, info.get("catalogue_verified", False), info.get("notes", "")))
+        return 0
+
+    site = SITE_REGISTRY.get(args.site)
+    if not site:
+        log("unknown site %r -- not in sites.json; see --list-sites" % args.site)
+        return 1
+    if not site.get("catalogue_verified"):
+        log("site %r has no verified working catalogue (see sites.json: %s) "
+            "-- refusing to walk it" % (args.site, site.get("notes", "")))
+        return 1
+    base = "https://" + args.site
+    code_re = code_re_for(args.site)
+    item_prefix = "" if args.site == DEFAULT_SITE else (args.site + "|")
+
     state = load_state(args.state)
     mode = args.mode or ("incremental" if state.get("newest_seen_code") else "full")
 
     if args.survey:
-        html_text = fetch_catalogue_page(1, log=log)
-        _, total, last_page = parse_catalogue_page(html_text)
+        html_text = fetch_catalogue_page(1, log=log, base=base)
+        _, total, last_page = parse_catalogue_page(html_text, code_re=code_re)
         print("catalogue: %s file(s) across %s page(s); resume state: %s"
               % (total, last_page, state.get("newest_seen_code") or "(none, would do a full walk)"))
         return 0
 
     codes = []
-    for code in walk_catalogue(mode, state, args.limit, args.delay, log=log):
+    for code in walk_catalogue(mode, state, args.limit, args.delay, log=log,
+                               base=base, code_re=code_re):
         codes.append(code)
 
     if not codes:
@@ -234,13 +293,13 @@ def main(argv=None):
     if args.out:
         with open(args.out, "a", encoding="utf-8") as fh:
             for c in codes:
-                fh.write("file:%s\n" % c)
+                fh.write("%sfile:%s\n" % (item_prefix, c))
     else:
         for c in codes:
-            print("file:%s" % c)
+            print("%sfile:%s" % (item_prefix, c))
 
     save_state(args.state, state)
-    log("seeded %d file code(s) (mode=%s)" % (len(codes), mode))
+    log("seeded %d file code(s) (mode=%s, site=%s)" % (len(codes), mode, args.site))
     return 0
 
 

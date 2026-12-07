@@ -1,0 +1,40 @@
+{
+  "_comment": "Discovery-side registry: a domain only gets catalogue_verified=true here if its /catalogue/?op=catalogue&... listing was actually confirmed live, reachable, and parseable with CODE_RE against a real fetch -- running XFileSharing Pro at all (see grab/sites.json) is necessary but not sufficient, since real installs vary in whether the catalogue feature is even enabled and in their front-end template. --site defaults to tstorage.info, the only verified entry.",
+  "tstorage.info": {
+    "catalogue_verified": true,
+    "verified_date": "2026-12-07",
+    "notes": "Baseline site. Confirmed live and complete (32,068 files / 1,069 pages at verification time)."
+  },
+  "katfile.com": {
+    "catalogue_verified": false,
+    "verified_date": "2026-12-07",
+    "notes": "/catalogue/?op=catalogue&per_page=30&page=1 returned a plain 404 at test time -- no catalogue page found in this install's nav either. No bulk-discovery path identified; use tstorage-grab's single-item mode with externally-sourced codes instead."
+  },
+  "filejoker.net": {
+    "catalogue_verified": false,
+    "verified_date": "2026-12-07",
+    "notes": "/catalogue/ loads (39KB, 200 OK) but none of tstorage.info's markup (class=\"link\", (N total), page=N pagination links) appears in it -- a different template is in use that hasn't been reverse-engineered yet. Needs a dedicated adapter before this tool can walk it."
+  },
+  "hotlink.cc": {
+    "catalogue_verified": false,
+    "verified_date": "2026-12-07",
+    "notes": "/catalogue/ loads but is a completely different, video-hosting-themed template (SEO-slugged URLs, category browsing) with no code matching tstorage.info's markup. Needs a dedicated adapter."
+  },
+  "ddownload.com": {
+    "catalogue_verified": false,
+    "verified_date": "2026-12-07",
+    "notes": "Not investigated for a catalogue page specifically; Cloudflare challenge signals were already observed on its homepage, making unauthenticated bulk discovery unlikely to work even if a catalogue page exists."
+  },
+  "hydracker.com": {
+    "catalogue_verified": false,
+    "verified_date": "2026-12-07",
+    "aliases": ["darkibox.com"],
+    "notes": "/catalogue/ 302-redirects (likely to a login page) rather than returning a listing -- catalogue is probably disabled or auth-gated on this install."
+  },
+  "novafile.org": {
+    "catalogue_verified": false,
+    "verified_date": "2026-12-07",
+    "aliases": ["novafile.com"],
+    "notes": "/catalogue/ returns a plain 404 -- catalogue feature not enabled on this install."
+  }
+}
