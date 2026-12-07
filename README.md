@@ -25,12 +25,15 @@ free** -- each one needed checking on its own terms:
   `walk_sitemap`/`fetch_sitemap_part`, distinct from tstorage.info's
   `walk_catalogue`/`fetch_catalogue_page` since a sitemap's parts seal once
   full instead of being one live newest-first listing).
-  **Important asterisk**: `tstorage-grab` can fetch the resulting file pages
-  fine, but katfile.com's free *download* is gated behind a live Cloudflare
-  Turnstile challenge -- confirmed directly (see `tstorage-grab`'s README).
-  This project does not attempt to solve it, so katfile.com items will
-  currently seed correctly but not yield real downloaded bytes without a
-  human solving that challenge by hand.
+  **Important asterisk**: `tstorage-grab` fetches the resulting file pages
+  fine and now genuinely attempts the download step too (katfile.com has no
+  separate `/download` page -- the grab pipeline detects and replicates its
+  self-posting form instead), but that attempt hits a live Cloudflare
+  Turnstile challenge every time -- confirmed directly (see `tstorage-grab`'s
+  README). This project does not attempt to solve it, so katfile.com items
+  seed correctly and their metadata archives correctly, but no real
+  downloaded file bytes come back without a human solving that challenge by
+  hand.
 * **filejoker.net, hotlink.cc, novafile.org -- no working method found.**
   filejoker.net's `/catalogue/` returns 200 but zero real file links; no
   sitemap exists either. novafile.org's homepage has no catalogue/browse
